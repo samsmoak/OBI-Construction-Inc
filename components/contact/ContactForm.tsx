@@ -13,26 +13,85 @@ const projectTypes = [
   { value: "excavation", label: "Site Preparation" },
 ];
 
+const WEB3FORMS_ENDPOINT = "https://api.web3forms.com/submit";
+
 export function ContactForm() {
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [type, setType] = React.useState("");
   const [details, setDetails] = React.useState("");
+  const [botcheck, setBotcheck] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [sent, setSent] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  const accessKey = process.env.NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY;
+
   const submit = async () => {
     setError(null);
+
     if (!name || !phone || !email || !type || !details) {
       setError("Please fill out all fields so Shaun can follow up.");
       return;
     }
+    if (botcheck) {
+      // honeypot tripped — silently succeed to avoid signaling to bot
+      setSent(true);
+      return;
+    }
+    if (!accessKey) {
+      setError(
+        "Email service isn't configured yet. Please call (703) 928-6109 directly.",
+      );
+      return;
+    }
+
     setSending(true);
-    await new Promise((r) => setTimeout(r, 900));
-    setSending(false);
-    setSent(true);
+
+    const typeLabel =
+      projectTypes.find((t) => t.value === type)?.label ?? type;
+
+    try {
+      const res = await fetch(WEB3FORMS_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          access_key: accessKey,
+          subject: `New Lead — ${name} · ${typeLabel}`,
+          from_name: "OBI Construction Website",
+          name,
+          email,
+          phone,
+          project_type: typeLabel,
+          message: details,
+          replyto: email,
+          botcheck,
+        }),
+      });
+
+      const data = (await res.json().catch(() => null)) as
+        | { success?: boolean; message?: string }
+        | null;
+
+      if (res.ok && data?.success) {
+        setSent(true);
+      } else {
+        setError(
+          data?.message ??
+            "Something went wrong sending your message. Please call (703) 928-6109 or try again.",
+        );
+      }
+    } catch {
+      setError(
+        "Network error. Please check your connection or call (703) 928-6109.",
+      );
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -66,6 +125,18 @@ export function ContactForm() {
               onChange={setDetails}
               multiline
               required
+            />
+
+            {/* Honeypot — bots will fill it in, humans never see it */}
+            <input
+              type="checkbox"
+              name="botcheck"
+              tabIndex={-1}
+              autoComplete="off"
+              checked={!!botcheck}
+              onChange={(e) => setBotcheck(e.target.checked ? "true" : "")}
+              style={{ position: "absolute", left: "-9999px", opacity: 0 }}
+              aria-hidden="true"
             />
 
             {error && (
@@ -119,8 +190,8 @@ export function ContactForm() {
               Message received.
             </h3>
             <p className="max-w-sm font-[family-name:var(--font-body)] text-sm text-white/70">
-              We'll be in touch within 24 hours. Shaun personally reviews every
-              inbound project request.
+              We&apos;ll be in touch within 24 hours. Shaun personally reviews
+              every inbound project request.
             </p>
           </motion.div>
         )}
